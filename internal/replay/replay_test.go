@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -206,9 +207,17 @@ func TestConstants(t *testing.T) {
 			pollMaxInterval,
 		)
 	}
-	if PollMaxRetries != 20 {
-		t.Fatalf(
-			"expected PollMaxRetries 20, got %d", PollMaxRetries,
-		)
+	if pollBudget != 60*time.Second {
+		t.Fatalf("expected pollBudget 60s, got %v", pollBudget)
+	}
+}
+
+func TestPollForEntryTimesOutAtBudget(t *testing.T) {
+	client, mock, _ := newRecordingEnv(t)
+	mock.On("GetReplaySession", testutil.GetReplaySessionResponse("session-1", "entry-0"))
+
+	_, err := pollForEntry(context.Background(), client, "session-1", "entry-0", 5*time.Millisecond)
+	if err == nil || !strings.Contains(err.Error(), "5ms") || !strings.Contains(err.Error(), "session-1") || !strings.Contains(err.Error(), "entry-0") {
+		t.Fatalf("want budget and session/entry IDs in timeout, got %v", err)
 	}
 }
