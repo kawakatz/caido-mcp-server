@@ -11,6 +11,18 @@ import (
 )
 
 func TestSendWsMessage(t *testing.T) {
+	t.Run("fails on GraphQL errors", func(t *testing.T) {
+		env := testutil.NewMCPTestEnv(t, func(s *mcp.Server, c *caido.Client) {
+			tools.RegisterSendWsMessageTool(s, c)
+		})
+		result := env.CallTool(t, "caido_send_ws_message", map[string]any{
+			"requestSourceId": "101", "data": "test",
+		})
+		if !result.IsError {
+			t.Fatal("expected GraphQL error")
+		}
+	})
+
 	t.Run("sends text and returns subsequent frame IDs", func(t *testing.T) {
 		env := testutil.NewMCPTestEnv(t, func(s *mcp.Server, c *caido.Client) {
 			tools.RegisterSendWsMessageTool(s, c)
