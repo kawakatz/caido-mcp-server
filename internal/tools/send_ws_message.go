@@ -93,8 +93,8 @@ func sendWsMessageHandler(
 	client *caido.Client,
 ) func(context.Context, *mcp.CallToolRequest, SendWsMessageInput) (*mcp.CallToolResult, SendWsMessageOutput, error) {
 	return func(ctx context.Context, req *mcp.CallToolRequest, input SendWsMessageInput) (*mcp.CallToolResult, SendWsMessageOutput, error) {
-		if input.RequestSourceID == "" || input.Data == "" {
-			return nil, SendWsMessageOutput{}, fmt.Errorf("requestSourceId and data are required")
+		if input.RequestSourceID == "" {
+			return nil, SendWsMessageOutput{}, fmt.Errorf("requestSourceId is required")
 		}
 		if input.WaitMS < 0 {
 			return nil, SendWsMessageOutput{}, fmt.Errorf("wait_ms must not be negative")
