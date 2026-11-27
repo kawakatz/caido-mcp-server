@@ -15,7 +15,7 @@ import (
 const (
 	pollInitInterval = 50 * time.Millisecond
 	pollMaxInterval  = 500 * time.Millisecond
-	PollMaxRetries   = 20
+	pollBudget       = 60 * time.Second
 )
 
 var (
@@ -167,16 +167,40 @@ func PollForEntry(
 	client *caido.Client,
 	sessionID, prevEntryID string,
 ) (*caido.ReplayEntry, error) {
+	return pollForEntry(ctx, client, sessionID, prevEntryID, pollBudget)
+}
+
+func pollForEntry(
+	ctx context.Context,
+	client *caido.Client,
+	sessionID, prevEntryID string,
+	budget time.Duration,
+) (*caido.ReplayEntry, error) {
+	pollCtx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+	deadline, _ := pollCtx.Deadline()
 	interval := pollInitInterval
-	for range PollMaxRetries {
-		sess, err := client.Replay.GetSession(ctx, sessionID)
+	for time.Now().Before(deadline) {
+		sess, err := client.Replay.GetSession(pollCtx, sessionID)
 		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			if pollCtx.Err() != nil {
+				break
+			}
 			return nil, fmt.Errorf("poll session: %w", err)
 		}
 		if sess != nil && sess.ActiveEntryID != "" &&
 			sess.ActiveEntryID != prevEntryID {
-			entry, err := client.Replay.GetEntry(ctx, sess.ActiveEntryID, "")
+			entry, err := client.Replay.GetEntry(pollCtx, sess.ActiveEntryID, "")
 			if err != nil {
+				if ctx.Err() != nil {
+					return nil, ctx.Err()
+				}
+				if pollCtx.Err() != nil {
+					break
+				}
 				return nil, fmt.Errorf("poll entry: %w", err)
 			}
 			if entry != nil && entry.Request != nil &&
@@ -185,11 +209,17 @@ func PollForEntry(
 			}
 		}
 		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
+		case <-pollCtx.Done():
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			break
 		case <-time.After(interval):
+		}
+		if pollCtx.Err() != nil {
+			break
 		}
 		interval = min(interval*2, pollMaxInterval)
 	}
-	return nil, fmt.Errorf("timed out waiting for response")
+	return nil, fmt.Errorf("timed out after %s waiting for response in session %s after entry %s", budget, sessionID, prevEntryID)
 }
