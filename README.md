@@ -199,7 +199,7 @@ you use it, so upgrading does not require a fresh login.
 "What's in scope?"
 ```
 
-### MCP Tools (66)
+### MCP Tools (67)
 
 | Tool | Description |
 |------|-------------|
@@ -211,6 +211,8 @@ you use it, so upgrading does not require a fresh login.
 | `caido_edit_request` | Modify and resend an existing request, by `requestId` or from exact raw bytes in `rawFile` (with `host`). Preserves auth/cookies while changing method, path, headers, or body |
 | `caido_export_curl` | Convert a request to an executable curl command for PoC reports |
 | `caido_create_replay_session` | Create a named replay session, optionally seed with a request |
+| `caido_send_ws_message` | Replay a recorded WebSocket handshake and send one TEXT frame to the server |
+| `caido_send_ws_message` | Replay a recorded WebSocket handshake and send one TEXT frame to the server |
 | `caido_list_replay_sessions` | List replay sessions |
 | `caido_delete_replay_sessions` | Bulk delete replay sessions by ID |
 | `caido_move_replay_session` | Move a session to a different collection |
@@ -318,6 +320,14 @@ Read-only data exposed via the MCP resources protocol. Agents can read these wit
 | `useCookieJar` | bool | Auto-inject session cookies and persist `Set-Cookie` (default true); set false to disable for this call only |
 | `includeBody` | bool | Include response body text (default true); the fingerprint is always populated |
 | `marker` | string | String to search for in the response body; when set, `output.reflected` reports whether it was found |
+
+#### caido_send_ws_message
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `requestSourceId` | string | Recorded HTTP 101 request ID (required) |
+| `data` | string | TEXT frame body to send to the server (required) |
+| `wait_ms` | int | Milliseconds to wait for replies (default 250, maximum 2000) |
 
 #### caido_get_replay_entry
 

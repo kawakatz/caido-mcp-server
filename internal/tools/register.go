@@ -39,6 +39,7 @@ var allTools = []registerFunc{
 	RegisterGetReplayEntryTool,
 	RegisterClearSessionCookiesTool,
 	RegisterGetSessionCookiesTool,
+	RegisterSendWsMessageTool,
 
 	// Replay Collections
 	RegisterListReplayCollectionsTool,
