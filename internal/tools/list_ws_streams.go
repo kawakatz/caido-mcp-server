@@ -4,10 +4,30 @@ import (
 	"context"
 	"fmt"
 
+	gql "github.com/Khan/genqlient/graphql"
 	caido "github.com/caido-community/sdk-go"
 	gen "github.com/caido-community/sdk-go/graphql"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+const wsMessageCountQuery = `
+query WsMessageCount($streamId: ID!) {
+	streamWsMessages(streamId: $streamId, first: 1) {
+		count { value }
+	}
+}`
+
+type wsMessageCountVars struct {
+	StreamID string `json:"streamId"`
+}
+
+type wsMessageCountResponse struct {
+	StreamWsMessages struct {
+		Count struct {
+			Value int `json:"value"`
+		} `json:"count"`
+	} `json:"streamWsMessages"`
+}
 
 // ListWsStreamsInput is the input for the list_ws_streams tool
 type ListWsStreamsInput struct {
@@ -18,14 +38,15 @@ type ListWsStreamsInput struct {
 
 // WsStreamSummary is a minimal representation of a WebSocket stream
 type WsStreamSummary struct {
-	ID        string `json:"id"`
-	Host      string `json:"host"`
-	Port      int    `json:"port"`
-	Path      string `json:"path"`
-	IsTLS     bool   `json:"isTls"`
-	Direction string `json:"direction"`
-	Source    string `json:"source"`
-	CreatedAt int64  `json:"createdAt"`
+	ID           string `json:"id"`
+	Host         string `json:"host"`
+	Port         int    `json:"port"`
+	Path         string `json:"path"`
+	IsTLS        bool   `json:"isTls"`
+	Direction    string `json:"direction"`
+	Source       string `json:"source"`
+	CreatedAt    int64  `json:"createdAt"`
+	MessageCount int    `json:"messageCount"`
 }
 
 // ListWsStreamsOutput is the output of the list_ws_streams tool
@@ -73,15 +94,26 @@ func listWsStreamsHandler(
 			if n.Protocol != gen.StreamProtocolWs {
 				continue
 			}
+			var count wsMessageCountResponse
+			if err := client.GraphQL.MakeRequest(ctx, &gql.Request{
+				OpName:    "WsMessageCount",
+				Query:     wsMessageCountQuery,
+				Variables: &wsMessageCountVars{StreamID: n.Id},
+			}, &gql.Response{Data: &count}); err != nil {
+				return nil, ListWsStreamsOutput{}, fmt.Errorf(
+					"failed to get ws message count for stream %s: %w", n.Id, err,
+				)
+			}
 			output.Streams = append(output.Streams, WsStreamSummary{
-				ID:        n.Id,
-				Host:      n.Host,
-				Port:      n.Port,
-				Path:      n.Path,
-				IsTLS:     n.IsTls,
-				Direction: string(n.Direction),
-				Source:    string(n.Source),
-				CreatedAt: n.CreatedAt,
+				ID:           n.Id,
+				Host:         n.Host,
+				Port:         n.Port,
+				Path:         n.Path,
+				IsTLS:        n.IsTls,
+				Direction:    string(n.Direction),
+				Source:       string(n.Source),
+				CreatedAt:    n.CreatedAt,
+				MessageCount: count.StreamWsMessages.Count.Value,
 			})
 		}
 		output.HasMore, output.NextCursor = pageCursor(
@@ -98,7 +130,7 @@ func RegisterListWsStreamsTool(server *mcp.Server, client *caido.Client) {
 		Name:  "caido_list_ws_streams",
 		Title: "List WebSocket Streams",
 		Description: `List WebSocket streams (connections) from the WebSocket tab. ` +
-			`Returns id/host/port/path/direction/source. ` +
+			`Returns id/host/port/path/direction/source and messageCount. ` +
 			`Use the stream id with caido_list_ws_messages to read frames. ` +
 			`Params: limit (default 20, max 100), after (cursor), scope_id (optional).`,
 		Annotations: readOnlyAnn(),

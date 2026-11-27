@@ -52,6 +52,14 @@ func streamsData(hasNext bool, endCursor string, ids ...string) map[string]any {
 	}
 }
 
+func wsMessageCountData(count int) map[string]any {
+	return map[string]any{
+		"streamWsMessages": map[string]any{
+			"count": map[string]any{"value": count},
+		},
+	}
+}
+
 // wsMessagesData builds the "streamWsMessages" connection payload for OpName
 // ListStreamWsMessages. raw is provided already base64-encoded.
 func wsMessagesData(hasNext bool, endCursor string, raws ...string) map[string]any {
@@ -87,34 +95,40 @@ func wsMessagesData(hasNext bool, endCursor string, raws ...string) map[string]a
 
 func TestListWsStreamsTool(t *testing.T) {
 	tests := []struct {
-		name        string
-		input       map[string]any
-		mock        map[string]any
-		registerOp  bool
-		wantErr     bool
-		wantStreams int
-		wantHasMore bool
-		wantCursor  string
-		wantFirstID string
+		name          string
+		input         map[string]any
+		mock          map[string]any
+		registerOp    bool
+		registerCount bool
+		wantErr       bool
+		wantStreams   int
+		wantHasMore   bool
+		wantCursor    string
+		wantFirstID   string
+		wantCounts    []int
 	}{
 		{
-			name:        "success single page",
-			input:       map[string]any{"limit": 20},
-			mock:        streamsData(false, "", "stream-1", "stream-2"),
-			registerOp:  true,
-			wantStreams: 2,
-			wantHasMore: false,
-			wantFirstID: "stream-1",
+			name:          "success single page",
+			input:         map[string]any{"limit": 20},
+			mock:          streamsData(false, "", "stream-1", "stream-2"),
+			registerOp:    true,
+			registerCount: true,
+			wantStreams:   2,
+			wantHasMore:   false,
+			wantFirstID:   "stream-1",
+			wantCounts:    []int{2, 3},
 		},
 		{
-			name:        "pagination has more",
-			input:       map[string]any{"limit": 1},
-			mock:        streamsData(true, "cursor-xyz", "stream-1"),
-			registerOp:  true,
-			wantStreams: 1,
-			wantHasMore: true,
-			wantCursor:  "cursor-xyz",
-			wantFirstID: "stream-1",
+			name:          "pagination has more",
+			input:         map[string]any{"limit": 1},
+			mock:          streamsData(true, "cursor-xyz", "stream-1"),
+			registerOp:    true,
+			registerCount: true,
+			wantStreams:   1,
+			wantHasMore:   true,
+			wantCursor:    "cursor-xyz",
+			wantFirstID:   "stream-1",
+			wantCounts:    []int{4},
 		},
 		{
 			// No mock registered -> server returns a GraphQL errors array,
@@ -122,6 +136,13 @@ func TestListWsStreamsTool(t *testing.T) {
 			name:       "graphql error",
 			input:      map[string]any{"limit": 5},
 			registerOp: false,
+			wantErr:    true,
+		},
+		{
+			name:       "message count graphql error",
+			input:      map[string]any{"limit": 20},
+			mock:       streamsData(false, "", "stream-1"),
+			registerOp: true,
 			wantErr:    true,
 		},
 	}
@@ -133,6 +154,11 @@ func TestListWsStreamsTool(t *testing.T) {
 			})
 			if tt.registerOp {
 				env.Mock.On("ListStreams", tt.mock)
+			}
+			if tt.registerCount {
+				for _, count := range tt.wantCounts {
+					env.Mock.On("WsMessageCount", wsMessageCountData(count))
+				}
 			}
 
 			result := env.CallTool(t, "caido_list_ws_streams", tt.input)
@@ -166,6 +192,12 @@ func TestListWsStreamsTool(t *testing.T) {
 				}
 				if !first.IsTLS || first.Source != "PROXY" {
 					t.Fatalf("unexpected isTls/source: %v/%q", first.IsTLS, first.Source)
+				}
+				if first.MessageCount != tt.wantCounts[0] {
+					t.Fatalf("messageCount = %d, want %d", first.MessageCount, tt.wantCounts[0])
+				}
+				if len(tt.wantCounts) > 1 && out.Streams[1].MessageCount != tt.wantCounts[1] {
+					t.Fatalf("second messageCount = %d, want %d", out.Streams[1].MessageCount, tt.wantCounts[1])
 				}
 			}
 		})
