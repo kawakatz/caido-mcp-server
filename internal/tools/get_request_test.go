@@ -56,6 +56,50 @@ func TestGetRequest_ReturnsMetadataByDefault(t *testing.T) {
 	if output.Response != nil {
 		t.Errorf("expected response to be nil for metadata-only")
 	}
+	if strings.Contains(result.Content[0].(*mcp.TextContent).Text, `"streamId"`) {
+		t.Errorf("expected streamId to be omitted when request has no stream")
+	}
+}
+
+func TestGetRequest_ReturnsStreamID(t *testing.T) {
+	tests := []struct {
+		name    string
+		include []string
+		op      string
+		result  map[string]any
+	}{
+		{
+			name:   "metadata",
+			op:     "GetRequestMetadata",
+			result: testutil.GetRequestMetadataResponse("req-ws"),
+		},
+		{
+			name:    "full request",
+			include: []string{"responseBody"},
+			op:      "GetRequest",
+			result:  testutil.GetRequestFullResponse("req-ws", "body"),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := tt.result["request"].(map[string]any)
+			req["stream"] = map[string]any{"id": "stream-7"}
+			env := testutil.NewMCPTestEnv(t, func(server *mcp.Server, client *caido.Client) {
+				tools.RegisterGetRequestTool(server, client)
+			})
+			env.Mock.On(tt.op, tt.result)
+
+			input := map[string]any{"ids": []string{"req-ws"}}
+			if tt.include != nil {
+				input["include"] = tt.include
+			}
+			result := env.CallTool(t, "caido_get_request", input)
+			output := testutil.UnmarshalToolResult[tools.GetRequestOutput](t, result)
+			if output.StreamID != "stream-7" {
+				t.Errorf("expected streamId stream-7, got %q", output.StreamID)
+			}
+		})
+	}
 }
 
 func TestGetRequest_ReturnsFullRequestWithResponseHeaders(t *testing.T) {

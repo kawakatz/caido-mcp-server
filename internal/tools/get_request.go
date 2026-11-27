@@ -7,10 +7,75 @@ import (
 	"slices"
 	"time"
 
+	gql "github.com/Khan/genqlient/graphql"
 	"github.com/c0tton-fluff/caido-mcp-server/v4/internal/httputil"
 	caido "github.com/caido-community/sdk-go"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+const getRequestQuery = `
+query GetRequest($id: ID!) {
+	request(id: $id) {
+		id method host port path query isTls raw createdAt
+		stream { id }
+		response { statusCode raw roundtripTime }
+	}
+}`
+
+const getRequestMetadataQuery = `
+query GetRequestMetadata($id: ID!) {
+	request(id: $id) {
+		id method host port path query isTls createdAt
+		stream { id }
+		response { statusCode roundtripTime }
+	}
+}`
+
+type getRequestVariables struct {
+	ID string `json:"id"`
+}
+
+type getRequestData struct {
+	Request *getRequestRecord `json:"request"`
+}
+
+type getRequestRecord struct {
+	ID        string              `json:"id"`
+	Method    string              `json:"method"`
+	Host      string              `json:"host"`
+	Port      int                 `json:"port"`
+	Path      string              `json:"path"`
+	Query     string              `json:"query"`
+	IsTLS     bool                `json:"isTls"`
+	Raw       string              `json:"raw"`
+	CreatedAt int64               `json:"createdAt"`
+	Stream    *getRequestStream   `json:"stream"`
+	Response  *getRequestResponse `json:"response"`
+}
+
+type getRequestStream struct {
+	ID string `json:"id"`
+}
+
+type getRequestResponse struct {
+	StatusCode    int    `json:"statusCode"`
+	Raw           string `json:"raw"`
+	RoundtripTime int    `json:"roundtripTime"`
+}
+
+func getRequest(ctx context.Context, client *caido.Client, id string, full bool) (*getRequestRecord, error) {
+	name, query := "GetRequestMetadata", getRequestMetadataQuery
+	if full {
+		name, query = "GetRequest", getRequestQuery
+	}
+	var data getRequestData
+	if err := client.GraphQL.MakeRequest(ctx, &gql.Request{
+		OpName: name, Query: query, Variables: &getRequestVariables{ID: id},
+	}, &gql.Response{Data: &data}); err != nil {
+		return nil, err
+	}
+	return data.Request, nil
+}
 
 // GetRequestInput is the input for the get_request tool
 type GetRequestInput struct {
@@ -23,6 +88,7 @@ type GetRequestInput struct {
 // GetRequestOutput is the output for a single request
 type GetRequestOutput struct {
 	ID          string                  `json:"id"`
+	StreamID    string                  `json:"streamId,omitempty"`
 	Method      string                  `json:"method,omitempty"`
 	Host        string                  `json:"host,omitempty"`
 	Port        int                     `json:"port,omitempty"`
@@ -113,7 +179,7 @@ func processMetadataRequest(
 	id string,
 	include []string,
 ) GetRequestOutput {
-	resp, err := client.Requests.GetMetadata(ctx, id)
+	r, err := getRequest(ctx, client, id, false)
 	if err != nil {
 		return GetRequestOutput{
 			ID:    id,
@@ -121,7 +187,6 @@ func processMetadataRequest(
 		}
 	}
 
-	r := resp.Request
 	if r == nil {
 		return GetRequestOutput{
 			ID:    id,
@@ -129,14 +194,17 @@ func processMetadataRequest(
 		}
 	}
 
-	output := GetRequestOutput{ID: r.Id}
+	output := GetRequestOutput{ID: r.ID}
+	if r.Stream != nil {
+		output.StreamID = r.Stream.ID
+	}
 	if shouldInclude(include, "metadata") || len(include) == 0 {
 		output.Method = r.Method
 		output.Host = r.Host
 		output.Port = r.Port
 		output.Path = r.Path
 		output.Query = r.Query
-		output.IsTLS = r.IsTls
+		output.IsTLS = r.IsTLS
 		output.CreatedAt = time.UnixMilli(r.CreatedAt).Format(
 			time.RFC3339,
 		)
@@ -155,7 +223,7 @@ func processFullRequest(
 	include []string,
 	bodyOffset, bodyLimit int,
 ) GetRequestOutput {
-	resp, err := client.Requests.Get(ctx, id)
+	r, err := getRequest(ctx, client, id, true)
 	if err != nil {
 		return GetRequestOutput{
 			ID:    id,
@@ -163,7 +231,6 @@ func processFullRequest(
 		}
 	}
 
-	r := resp.Request
 	if r == nil {
 		return GetRequestOutput{
 			ID:    id,
@@ -171,14 +238,17 @@ func processFullRequest(
 		}
 	}
 
-	output := GetRequestOutput{ID: r.Id}
+	output := GetRequestOutput{ID: r.ID}
+	if r.Stream != nil {
+		output.StreamID = r.Stream.ID
+	}
 	if shouldInclude(include, "metadata") || len(include) == 0 {
 		output.Method = r.Method
 		output.Host = r.Host
 		output.Port = r.Port
 		output.Path = r.Path
 		output.Query = r.Query
-		output.IsTLS = r.IsTls
+		output.IsTLS = r.IsTLS
 		output.CreatedAt = time.UnixMilli(r.CreatedAt).Format(
 			time.RFC3339,
 		)
